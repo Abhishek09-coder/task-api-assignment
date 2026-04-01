@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const taskService = require('../services/taskService');
-const { validateCreateTask, validateUpdateTask } = require('../utils/validators');
+const { validateCreateTask, validateUpdateTask, validateAssignTask } = require('../utils/validators');
 
 router.get('/stats', (req, res) => {
   const stats = taskService.getStats();
@@ -11,20 +11,22 @@ router.get('/stats', (req, res) => {
 router.get('/', (req, res) => {
   const { status, page, limit } = req.query;
 
-  if (status) {
-    const tasks = taskService.getByStatus(status);
-    return res.json(tasks);
-  }
+  // BUG FIX: Removed premature returns to allow filtering and pagination to work together.
+  // Step 1: Filter by status if provided, otherwise get all tasks
+  let resultTasks = status ? taskService.getByStatus(status) : taskService.getAll();
 
+  // Step 2: Apply pagination on the resulting array if page or limit is provided
   if (page !== undefined || limit !== undefined) {
     const pageNum = parseInt(page) || 1;
     const limitNum = parseInt(limit) || 10;
-    const tasks = taskService.getPaginated(pageNum, limitNum);
-    return res.json(tasks);
+    
+    // Applying the 1-based index pagination logic here
+    const offset = (pageNum - 1) * limitNum;
+    resultTasks = resultTasks.slice(offset, offset + limitNum);
   }
 
-  const tasks = taskService.getAll();
-  res.json(tasks);
+  // Step 3: Return the final processed array
+  res.json(resultTasks);
 });
 
 router.post('/', (req, res) => {
@@ -66,6 +68,26 @@ router.patch('/:id/complete', (req, res) => {
     return res.status(404).json({ error: 'Task not found' });
   }
 
+  res.json(task);
+});
+
+// FEATURE: Assign Task Endpoint
+router.patch('/:id/assign', (req, res) => {
+  // 1. Validate the request body
+  const error = validateAssignTask(req.body);
+  if (error) {
+    return res.status(400).json({ error });
+  }
+
+  // 2. Call the service to assign the task
+  const task = taskService.assignTask(req.params.id, req.body.userId);
+  
+  // 3. Handle if task doesn't exist
+  if (!task) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  // 4. Return the updated task
   res.json(task);
 });
 
